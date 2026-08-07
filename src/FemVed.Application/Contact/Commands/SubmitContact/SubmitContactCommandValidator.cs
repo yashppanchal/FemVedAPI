@@ -20,5 +20,12 @@ public sealed class SubmitContactCommandValidator : AbstractValidator<SubmitCont
         RuleFor(x => x.Message)
             .NotEmpty().WithMessage("Message is required.")
             .MaximumLength(5000).WithMessage("Message must not exceed 5000 characters.");
+
+        RuleFor(x => x.CaptchaToken)
+            .NotEmpty().WithMessage("Bot verification is required.");
+
+        // NOTE: the Website honeypot is intentionally NOT validated here. A validation
+        // error would signal a bot to retry; instead the handler silently accepts
+        // (202) and drops honeypot-tripped submissions so the bot believes it succeeded.
     }
 }

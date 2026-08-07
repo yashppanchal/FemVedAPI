@@ -33,7 +33,7 @@ public sealed class ContactController : ControllerBase
     /// <returns>202 Accepted on success.</returns>
     [HttpPost]
     [AllowAnonymous]
-    [EnableRateLimiting("auth")]
+    [EnableRateLimiting("contact")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
@@ -41,6 +41,11 @@ public sealed class ContactController : ControllerBase
         [FromBody] SubmitContactCommand request,
         CancellationToken cancellationToken)
     {
+        // Populate the client IP server-side (never trust the request body for this).
+        // Forwarded headers are applied earlier in the pipeline, so this is the real
+        // client IP behind Railway's edge proxy.
+        request.RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
+
         await _mediator.Send(request, cancellationToken);
         return Accepted();
     }

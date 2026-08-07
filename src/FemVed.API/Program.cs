@@ -109,6 +109,44 @@ try
             limiterOptions.PermitLimit = 10;
             limiterOptions.QueueLimit  = 0;
         });
+
+        // Contact form — burst cap: 1 request per minute PER IP.
+        // Partitioned by client IP (the auth/global limiters above are single shared
+        // buckets; this one is genuinely per-IP so one abuser can't starve everyone).
+        options.AddPolicy("contact", httpContext =>
+        {
+            var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            return RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: $"contact-min:{ip}",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    Window      = TimeSpan.FromMinutes(1),
+                    PermitLimit = 1,
+                    QueueLimit  = 0
+                });
+        });
+
+        // Contact form — sustained cap: 10 requests per hour PER IP.
+        // The global limiter runs on EVERY request in addition to the endpoint policy,
+        // so it stacks with the "contact" burst cap above. Scoped to the contact path
+        // via a no-op partition everywhere else, leaving all other endpoints untouched.
+        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+        {
+            if (!httpContext.Request.Path.StartsWithSegments("/api/v1/contact"))
+            {
+                return RateLimitPartition.GetNoLimiter("no-limit");
+            }
+
+            var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            return RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: $"contact-hour:{ip}",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    Window      = TimeSpan.FromHours(1),
+                    PermitLimit = 10,
+                    QueueLimit  = 0
+                });
+        });
     });
 
     // ── CORS ─────────────────────────────────────────────────────────────────

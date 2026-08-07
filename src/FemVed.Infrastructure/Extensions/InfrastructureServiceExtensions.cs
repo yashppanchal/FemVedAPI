@@ -10,6 +10,7 @@ using FemVed.Infrastructure.Payment.Options;
 using FemVed.Infrastructure.Persistence;
 using FemVed.Infrastructure.Persistence.Repositories;
 using FemVed.Infrastructure.Security;
+using FemVed.Infrastructure.Security.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,6 +52,14 @@ public static class InfrastructureServiceExtensions
 
         // Security
         services.AddScoped<IJwtService, JwtService>();
+
+        // Bot verification for the public contact form (Cloudflare Turnstile).
+        // Behind ICaptchaVerifier so the provider can be swapped without touching callers.
+        services.Configure<TurnstileOptions>(opts =>
+        {
+            opts.SecretKey = configuration["TURNSTILE_SECRET_KEY"] ?? string.Empty;
+        });
+        services.AddHttpClient<ICaptchaVerifier, TurnstileCaptchaVerifier>();
 
         // ── Notifications ─────────────────────────────────────────────────────
         // Email transport: Resend (https://resend.com). Templates ship as embedded

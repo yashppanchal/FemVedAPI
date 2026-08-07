@@ -259,6 +259,10 @@ R2_ACCESS_KEY=xxxx
 R2_SECRET_KEY=xxxx
 R2_BUCKET_NAME=femved-assets
 
+# Contact form
+ADMIN_NOTIFICATION_EMAILS=admin1@femved.com,admin2@femved.com   # comma-separated recipients for contact-form notifications
+TURNSTILE_SECRET_KEY=0x4xxxx                                     # Cloudflare Turnstile secret (server-side verify). Empty = verification disabled (local dev only)
+
 # App
 APP_BASE_URL=https://femved.com
 ASPNETCORE_ENVIRONMENT=Production
