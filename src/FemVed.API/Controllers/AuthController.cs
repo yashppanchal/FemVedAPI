@@ -47,6 +47,7 @@ public sealed class AuthController : ControllerBase
         [FromBody] RegisterCommand request,
         CancellationToken cancellationToken)
     {
+        request.RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
         var result = await _mediator.Send(request, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, result);
     }
@@ -66,6 +67,7 @@ public sealed class AuthController : ControllerBase
         [FromBody] LoginCommand request,
         CancellationToken cancellationToken)
     {
+        request.RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
         var result = await _mediator.Send(request, cancellationToken);
         return Ok(result);
     }
@@ -79,6 +81,7 @@ public sealed class AuthController : ControllerBase
     /// <returns>200 OK with new auth tokens.</returns>
     [HttpPost("refresh")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth")]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -130,6 +133,7 @@ public sealed class AuthController : ControllerBase
         [FromBody] ForgotPasswordCommand request,
         CancellationToken cancellationToken)
     {
+        request.RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
         await _mediator.Send(request, cancellationToken);
         return Ok(new { message = "If an account with that email exists, a reset link has been sent." });
     }

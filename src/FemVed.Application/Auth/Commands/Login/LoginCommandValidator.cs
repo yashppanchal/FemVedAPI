@@ -14,5 +14,8 @@ public sealed class LoginCommandValidator : AbstractValidator<LoginCommand>
 
         RuleFor(x => x.Password)
             .NotEmpty().WithMessage("Password is required.");
+
+        RuleFor(x => x.CaptchaToken)
+            .NotEmpty().WithMessage("Bot verification is required.");
     }
 }

@@ -1,3 +1,4 @@
+using FemVed.Application.Interfaces;
 using MediatR;
 
 namespace FemVed.Application.Auth.Commands.ForgotPassword;
@@ -7,4 +8,12 @@ namespace FemVed.Application.Auth.Commands.ForgotPassword;
 /// Always returns success regardless of whether the email exists (prevents enumeration).
 /// </summary>
 /// <param name="Email">The email address associated with the account.</param>
-public record ForgotPasswordCommand(string Email) : IRequest;
+/// <param name="CaptchaToken">Cloudflare Turnstile token — verified before any reset email is sent.</param>
+public record ForgotPasswordCommand(
+    string Email,
+    string? CaptchaToken = null) : IRequest, ICaptchaProtectedRequest
+{
+    /// <summary>Client IP, set server-side by the controller (never bound from the request body).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? RemoteIp { get; set; }
+}

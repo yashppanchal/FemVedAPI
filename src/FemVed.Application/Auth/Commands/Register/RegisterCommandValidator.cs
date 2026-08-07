@@ -51,5 +51,8 @@ public sealed class RegisterCommandValidator : AbstractValidator<RegisterCommand
         RuleFor(x => x.CountryCode)
             .NotEmpty().WithMessage("Country code is required when mobile number is provided.")
             .When(x => !string.IsNullOrEmpty(x.MobileNumber));
+
+        RuleFor(x => x.CaptchaToken)
+            .NotEmpty().WithMessage("Bot verification is required.");
     }
 }

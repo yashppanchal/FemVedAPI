@@ -1,6 +1,5 @@
 using System.Net;
 using FemVed.Application.Interfaces;
-using FemVed.Domain.Exceptions;
 using MediatR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -9,32 +8,30 @@ namespace FemVed.Application.Contact.Commands.SubmitContact;
 
 /// <summary>
 /// Handles <see cref="SubmitContactCommand"/>.
-/// Anti-spam gate runs first: the honeypot must be empty and the bot-challenge token
-/// must verify. Only then is a notification email sent to every address listed in the
-/// <c>ADMIN_NOTIFICATION_EMAILS</c> configuration value. No email is sent to the
-/// submitter-supplied address (removed to close the open-relay abuse vector).
+/// The bot-challenge token is verified upstream by <c>CaptchaVerificationBehaviour</c>
+/// (the command implements <see cref="ICaptchaProtectedRequest"/>). This handler then
+/// applies the honeypot check and, if clean, sends a notification email to every address
+/// listed in the <c>ADMIN_NOTIFICATION_EMAILS</c> configuration value. No email is sent
+/// to the submitter-supplied address (removed to close the open-relay abuse vector).
 /// </summary>
 public sealed class SubmitContactCommandHandler : IRequestHandler<SubmitContactCommand>
 {
     private readonly IEmailService _email;
-    private readonly ICaptchaVerifier _captcha;
     private readonly IConfiguration _config;
     private readonly ILogger<SubmitContactCommandHandler> _logger;
 
     /// <summary>Initialises the handler with required services.</summary>
     public SubmitContactCommandHandler(
         IEmailService email,
-        ICaptchaVerifier captcha,
         IConfiguration config,
         ILogger<SubmitContactCommandHandler> logger)
     {
-        _email   = email;
-        _captcha = captcha;
-        _config  = config;
-        _logger  = logger;
+        _email  = email;
+        _config = config;
+        _logger = logger;
     }
 
-    /// <summary>Runs the anti-spam gate, then sends the admin-notification email(s).</summary>
+    /// <summary>Applies the honeypot check, then sends the admin-notification email(s).</summary>
     public async Task Handle(SubmitContactCommand request, CancellationToken cancellationToken)
     {
         var name    = request.Name.Trim();
@@ -49,17 +46,6 @@ public sealed class SubmitContactCommandHandler : IRequestHandler<SubmitContactC
         {
             _logger.LogWarning("Contact form: honeypot tripped for {Email} — submission dropped", email);
             return;
-        }
-
-        // ── Bot-challenge verification ────────────────────────────────────────────
-        var captchaValid = await _captcha.VerifyAsync(request.CaptchaToken ?? string.Empty, request.RemoteIp, cancellationToken);
-        if (!captchaValid)
-        {
-            _logger.LogWarning("Contact form: captcha verification failed for {Email}", email);
-            throw new ValidationException(new Dictionary<string, string[]>
-            {
-                ["captchaToken"] = new[] { "Bot verification failed. Please try again." }
-            });
         }
 
         _logger.LogInformation("Contact form submitted by {Email}", email);

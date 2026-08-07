@@ -4,6 +4,7 @@ using FemVed.Application.Payments.Commands.ProcessStripeWebhook;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace FemVed.API.Controllers;
 
@@ -15,6 +16,7 @@ namespace FemVed.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/payments")]
+[EnableRateLimiting("webhook")]
 public sealed class PaymentsController : ControllerBase
 {
     private readonly IMediator _mediator;

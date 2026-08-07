@@ -9,6 +9,7 @@ using FemVed.Domain.Enums;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace FemVed.API.Controllers;
 
@@ -41,7 +42,9 @@ public sealed class OrdersController : ControllerBase
     /// <returns>201 Created with gateway-specific tokens (paymentSessionId or approvalUrl).</returns>
     [HttpPost("initiate")]
     [Authorize(Policy = "UserOnly")]
+    [EnableRateLimiting("orders")]
     [ProducesResponseType(typeof(InitiateOrderResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

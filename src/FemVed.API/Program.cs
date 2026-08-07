@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -74,11 +75,12 @@ try
     builder.Services.AddAuthorizationPolicies();
 
     // ── MediatR + Pipeline Behaviours ────────────────────────────────────────
-    // Order: ValidationBehaviour → LoggingBehaviour → PerformanceBehaviour → Handler
+    // Order: ValidationBehaviour → CaptchaVerificationBehaviour → LoggingBehaviour → PerformanceBehaviour → Handler
     builder.Services.AddMediatR(cfg =>
     {
         cfg.RegisterServicesFromAssembly(typeof(FemVed.Application.Common.Behaviours.ValidationBehaviour<,>).Assembly);
         cfg.AddOpenBehavior(typeof(ValidationBehaviour<,>));
+        cfg.AddOpenBehavior(typeof(CaptchaVerificationBehaviour<,>));
         cfg.AddOpenBehavior(typeof(LoggingBehaviour<,>));
         cfg.AddOpenBehavior(typeof(PerformanceBehaviour<,>));
     });
@@ -90,63 +92,88 @@ try
     builder.Services.AddInfrastructure(builder.Configuration);
 
     // ── Rate Limiting (ASP.NET Core built-in) ────────────────────────────────
+    // Design:
+    //   • Named endpoint policies below cap the PER-MINUTE burst rate. They are all
+    //     partitioned PER IP (or per user for orders) — one abuser can't starve others.
+    //   • The GlobalLimiter (further down) runs on EVERY request in addition to the
+    //     endpoint policy and enforces the sustained PER-HOUR caps, scoped by path.
+    // NOTE: UseRateLimiter is placed AFTER UseAuthentication in the pipeline so that
+    // per-user partitioning (orders) can read the authenticated user's id claim.
+    static string ClientIp(HttpContext ctx) =>
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    static string ClientUserOrIp(HttpContext ctx) =>
+        ctx.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+        ?? ctx.User?.FindFirst("sub")?.Value
+        ?? ClientIp(ctx);
+
+    static RateLimitPartition<string> PerIpFixedWindow(HttpContext ctx, string prefix, int permit, TimeSpan window) =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"{prefix}:{ClientIp(ctx)}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                Window      = window,
+                PermitLimit = permit,
+                QueueLimit  = 0
+            });
+
     builder.Services.AddRateLimiter(options =>
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-        // General API: 120 requests per minute per IP
-        options.AddFixedWindowLimiter("global", limiterOptions =>
-        {
-            limiterOptions.Window      = TimeSpan.FromMinutes(1);
-            limiterOptions.PermitLimit = 120;
-            limiterOptions.QueueLimit  = 0;
-        });
+        // General API: 120 requests per minute PER IP.
+        options.AddPolicy("global", ctx => PerIpFixedWindow(ctx, "global-min", 120, TimeSpan.FromMinutes(1)));
 
-        // Auth endpoints: 10 requests per minute per IP (brute-force protection)
-        options.AddFixedWindowLimiter("auth", limiterOptions =>
-        {
-            limiterOptions.Window      = TimeSpan.FromMinutes(1);
-            limiterOptions.PermitLimit = 10;
-            limiterOptions.QueueLimit  = 0;
-        });
+        // Auth endpoints: 10 requests per minute PER IP (brute-force protection).
+        options.AddPolicy("auth", ctx => PerIpFixedWindow(ctx, "auth-min", 10, TimeSpan.FromMinutes(1)));
 
         // Contact form — burst cap: 1 request per minute PER IP.
-        // Partitioned by client IP (the auth/global limiters above are single shared
-        // buckets; this one is genuinely per-IP so one abuser can't starve everyone).
-        options.AddPolicy("contact", httpContext =>
-        {
-            var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            return RateLimitPartition.GetFixedWindowLimiter(
-                partitionKey: $"contact-min:{ip}",
+        options.AddPolicy("contact", ctx => PerIpFixedWindow(ctx, "contact-min", 1, TimeSpan.FromMinutes(1)));
+
+        // Payment webhooks — PER IP, generous so legitimate gateway retries are never dropped.
+        options.AddPolicy("webhook", ctx => PerIpFixedWindow(ctx, "webhook-min", 60, TimeSpan.FromMinutes(1)));
+
+        // Order initiation — burst cap: 5 per minute PER USER (falls back to IP for safety).
+        // The per-IP sustained cap is added in the GlobalLimiter chain below, so both the
+        // "many orders from one account" and "many accounts from one IP" shapes are covered.
+        options.AddPolicy("orders", ctx =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: $"orders-min:{ClientUserOrIp(ctx)}",
                 factory: _ => new FixedWindowRateLimiterOptions
                 {
                     Window      = TimeSpan.FromMinutes(1),
-                    PermitLimit = 1,
+                    PermitLimit = 5,
                     QueueLimit  = 0
-                });
-        });
+                }));
 
-        // Contact form — sustained cap: 10 requests per hour PER IP.
-        // The global limiter runs on EVERY request in addition to the endpoint policy,
-        // so it stacks with the "contact" burst cap above. Scoped to the contact path
-        // via a no-op partition everywhere else, leaving all other endpoints untouched.
-        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
-        {
-            if (!httpContext.Request.Path.StartsWithSegments("/api/v1/contact"))
-            {
-                return RateLimitPartition.GetNoLimiter("no-limit");
-            }
+        // ── Sustained per-hour caps (run on every request, scoped by path) ─────────
+        // Chained so each limiter is evaluated independently; a request must pass all.
+        // Paths that don't match return a no-op partition, leaving them untouched.
+        options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+            // Contact — 10 requests per hour PER IP.
+            PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+                ctx.Request.Path.StartsWithSegments("/api/v1/contact")
+                    ? PerIpFixedWindow(ctx, "contact-hour", 10, TimeSpan.FromHours(1))
+                    : RateLimitPartition.GetNoLimiter("no-limit")),
 
-            var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            return RateLimitPartition.GetFixedWindowLimiter(
-                partitionKey: $"contact-hour:{ip}",
-                factory: _ => new FixedWindowRateLimiterOptions
-                {
-                    Window      = TimeSpan.FromHours(1),
-                    PermitLimit = 10,
-                    QueueLimit  = 0
-                });
-        });
+            // Orders — 20 initiations per hour PER USER.
+            PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+                ctx.Request.Path.StartsWithSegments("/api/v1/orders/initiate")
+                    ? RateLimitPartition.GetFixedWindowLimiter(
+                        partitionKey: $"orders-hour-user:{ClientUserOrIp(ctx)}",
+                        factory: _ => new FixedWindowRateLimiterOptions
+                        {
+                            Window      = TimeSpan.FromHours(1),
+                            PermitLimit = 20,
+                            QueueLimit  = 0
+                        })
+                    : RateLimitPartition.GetNoLimiter("no-limit")),
+
+            // Orders — 20 initiations per hour PER IP (catches many-accounts-one-IP abuse).
+            PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+                ctx.Request.Path.StartsWithSegments("/api/v1/orders/initiate")
+                    ? PerIpFixedWindow(ctx, "orders-hour-ip", 20, TimeSpan.FromHours(1))
+                    : RateLimitPartition.GetNoLimiter("no-limit")));
     });
 
     // ── CORS ─────────────────────────────────────────────────────────────────
@@ -225,11 +252,14 @@ try
     // 6. CORS
     app.UseCors("FemVedCors");
 
-    // 7. Rate limiting
+    // 7. Authentication (before rate limiting so per-user rate partitions can read the
+    //    authenticated user's id claim; authorization still runs after rate limiting).
+    app.UseAuthentication();
+
+    // 8. Rate limiting
     app.UseRateLimiter();
 
-    // 8. Authentication & Authorization
-    app.UseAuthentication();
+    // 9. Authorization
     app.UseAuthorization();
 
     // 9. Health check (outside rate limiter — always reachable by load balancer)

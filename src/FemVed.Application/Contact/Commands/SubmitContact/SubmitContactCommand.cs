@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using FemVed.Application.Interfaces;
 using MediatR;
 
 namespace FemVed.Application.Contact.Commands.SubmitContact;
@@ -21,7 +22,7 @@ public sealed record SubmitContactCommand(
     string Email,
     string Message,
     string? CaptchaToken = null,
-    string? Website = null) : IRequest
+    string? Website = null) : IRequest, ICaptchaProtectedRequest
 {
     /// <summary>
     /// Client IP address, populated server-side by the controller from the connection
