@@ -516,6 +516,22 @@ CREATE INDEX idx_gdpr_deletion_requests_user_id ON gdpr_deletion_requests (user_
 CREATE INDEX idx_gdpr_deletion_requests_status  ON gdpr_deletion_requests (status);
 
 
+-- ─── WAITLIST ENTRIES ────────────────────────────────────────────────────────
+-- Emails captured by the public home-page "Join the waitlist" form (POST /api/v1/waitlist).
+CREATE TABLE waitlist_entries (
+    id            UUID         NOT NULL DEFAULT gen_random_uuid(),
+    email         VARCHAR(254) NOT NULL,     -- trimmed + lower-cased
+    source        VARCHAR(50)  NULL,         -- e.g. home-hero, home-footer
+    country_code  VARCHAR(5)   NULL,         -- IN | GB | US (client-reported)
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT pk_waitlist_entries PRIMARY KEY (id)
+);
+
+CREATE UNIQUE INDEX uq_waitlist_entries_email      ON waitlist_entries (email);
+CREATE INDEX        idx_waitlist_entries_created_at ON waitlist_entries (created_at);
+
+
 -- ============================================================
 -- SEED DATA
 -- ============================================================

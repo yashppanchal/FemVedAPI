@@ -140,6 +140,11 @@ public class AppDbContext : DbContext
     /// <summary>User-submitted reviews for library videos.</summary>
     public DbSet<UserVideoReview> UserVideoReviews => Set<UserVideoReview>();
 
+    // ── Marketing ────────────────────────────────────────────────────────────
+
+    /// <summary>Emails captured by the public home-page "Join the waitlist" form.</summary>
+    public DbSet<WaitlistEntry> WaitlistEntries => Set<WaitlistEntry>();
+
     // ── Model configuration ──────────────────────────────────────────────────
 
     /// <inheritdoc />

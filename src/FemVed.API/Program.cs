@@ -130,6 +130,9 @@ try
         // Contact form — burst cap: 1 request per minute PER IP.
         options.AddPolicy("contact", ctx => PerIpFixedWindow(ctx, "contact-min", 1, TimeSpan.FromMinutes(1)));
 
+        // Waitlist signup — 5 requests per 10 minutes PER IP (allows typo corrections, blocks bulk scripts).
+        options.AddPolicy("waitlist", ctx => PerIpFixedWindow(ctx, "waitlist-10min", 5, TimeSpan.FromMinutes(10)));
+
         // Payment webhooks — PER IP, generous so legitimate gateway retries are never dropped.
         options.AddPolicy("webhook", ctx => PerIpFixedWindow(ctx, "webhook-min", 60, TimeSpan.FromMinutes(1)));
 
