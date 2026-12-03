@@ -24,10 +24,11 @@ public sealed class WaitlistController : ControllerBase
     }
 
     /// <summary>
-    /// Adds an email to the waitlist. Idempotent — re-submitting an email already on the
-    /// list also returns 202, so the response never reveals whether an email was present.
+    /// Adds an email to the waitlist. Requires a valid Cloudflare Turnstile token
+    /// (<c>captchaToken</c>). Each email can join only once — an email already on the list
+    /// returns 400 with <c>errors.email = ["This email is already on the waitlist."]</c>.
     /// </summary>
-    /// <param name="request">Email plus optional source tag and country code.</param>
+    /// <param name="request">Email, captcha token, plus optional source tag and country code.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>202 Accepted on success.</returns>
     [HttpPost]
@@ -40,6 +41,11 @@ public sealed class WaitlistController : ControllerBase
         [FromBody] JoinWaitlistCommand request,
         CancellationToken cancellationToken)
     {
+        // Populate the client IP server-side (never trust the request body for this).
+        // Forwarded headers are applied earlier in the pipeline, so this is the real
+        // client IP behind Railway's edge proxy.
+        request.RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
+
         await _mediator.Send(request, cancellationToken);
         return Accepted();
     }

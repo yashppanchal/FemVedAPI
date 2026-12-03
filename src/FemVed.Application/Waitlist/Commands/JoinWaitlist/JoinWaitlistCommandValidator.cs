@@ -19,6 +19,9 @@ public sealed class JoinWaitlistCommandValidator : AbstractValidator<JoinWaitlis
         RuleFor(x => x.CountryCode)
             .MaximumLength(5).WithMessage("Country code must not exceed 5 characters.");
 
+        RuleFor(x => x.CaptchaToken)
+            .NotEmpty().WithMessage("Bot verification is required.");
+
         // NOTE: the Website honeypot is intentionally NOT validated here — the handler
         // silently drops tripped submissions so bots believe they succeeded.
     }

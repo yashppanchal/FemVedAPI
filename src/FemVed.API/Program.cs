@@ -130,8 +130,8 @@ try
         // Contact form — burst cap: 1 request per minute PER IP.
         options.AddPolicy("contact", ctx => PerIpFixedWindow(ctx, "contact-min", 1, TimeSpan.FromMinutes(1)));
 
-        // Waitlist signup — 5 requests per 10 minutes PER IP (allows typo corrections, blocks bulk scripts).
-        options.AddPolicy("waitlist", ctx => PerIpFixedWindow(ctx, "waitlist-10min", 5, TimeSpan.FromMinutes(10)));
+        // Waitlist signup — burst cap: 3 requests per minute PER IP (room for a typo fix).
+        options.AddPolicy("waitlist", ctx => PerIpFixedWindow(ctx, "waitlist-min", 3, TimeSpan.FromMinutes(1)));
 
         // Payment webhooks — PER IP, generous so legitimate gateway retries are never dropped.
         options.AddPolicy("webhook", ctx => PerIpFixedWindow(ctx, "webhook-min", 60, TimeSpan.FromMinutes(1)));
@@ -157,6 +157,12 @@ try
             PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
                 ctx.Request.Path.StartsWithSegments("/api/v1/contact")
                     ? PerIpFixedWindow(ctx, "contact-hour", 10, TimeSpan.FromHours(1))
+                    : RateLimitPartition.GetNoLimiter("no-limit")),
+
+            // Waitlist — 10 signups per hour PER IP.
+            PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+                ctx.Request.Path.StartsWithSegments("/api/v1/waitlist")
+                    ? PerIpFixedWindow(ctx, "waitlist-hour", 10, TimeSpan.FromHours(1))
                     : RateLimitPartition.GetNoLimiter("no-limit")),
 
             // Orders — 20 initiations per hour PER USER.
