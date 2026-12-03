@@ -12,9 +12,18 @@ public class RegisterCommandValidatorTests
     [Fact]
     public void Should_Pass_When_AllFields_Valid()
     {
-        var cmd = new RegisterCommand("user@example.com", "Password1!", "Jane", "Doe", null, null);
+        var cmd = new RegisterCommand("user@example.com", "Password1!", "Jane", "Doe", null, null, CaptchaToken: "token");
         var result = _sut.TestValidate(cmd);
         result.ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
+    public void Should_Fail_When_CaptchaToken_Missing()
+    {
+        var cmd = new RegisterCommand("user@example.com", "Password1!", "Jane", "Doe", null, null);
+        var result = _sut.TestValidate(cmd);
+        result.ShouldHaveValidationErrorFor(x => x.CaptchaToken)
+              .WithErrorMessage("Bot verification is required.");
     }
 
     [Fact]
@@ -117,7 +126,7 @@ public class RegisterCommandValidatorTests
     [Fact]
     public void Should_Pass_When_BothCountryCode_And_Mobile_Provided()
     {
-        var cmd = new RegisterCommand("user@example.com", "Password1!", "Jane", "Doe", "+91", "9876543210");
+        var cmd = new RegisterCommand("user@example.com", "Password1!", "Jane", "Doe", "+91", "9876543210", CaptchaToken: "token");
         var result = _sut.TestValidate(cmd);
         result.ShouldNotHaveAnyValidationErrors();
     }

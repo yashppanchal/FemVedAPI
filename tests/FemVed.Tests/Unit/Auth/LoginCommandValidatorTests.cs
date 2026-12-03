@@ -10,9 +10,18 @@ public class LoginCommandValidatorTests
     [Fact]
     public void Should_Pass_When_Email_And_Password_Valid()
     {
-        var cmd = new LoginCommand("user@example.com", "anyPassword");
+        var cmd = new LoginCommand("user@example.com", "anyPassword", CaptchaToken: "token");
         var result = _sut.TestValidate(cmd);
         result.ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
+    public void Should_Fail_When_CaptchaToken_Missing()
+    {
+        var cmd = new LoginCommand("user@example.com", "anyPassword");
+        var result = _sut.TestValidate(cmd);
+        result.ShouldHaveValidationErrorFor(x => x.CaptchaToken)
+              .WithErrorMessage("Bot verification is required.");
     }
 
     [Fact]
